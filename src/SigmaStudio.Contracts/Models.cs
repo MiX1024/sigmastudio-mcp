@@ -45,7 +45,9 @@ public sealed record ControlDto(
     string? UpdateMode = null,
     string? Source = null,
     GraphFreshness? Freshness = null,
-    JsonElement? TypedValue = null);
+    JsonElement? TypedValue = null,
+    int? AlgorithmIndex = null,
+    int? RepeatIndex = null);
 
 public sealed record ParameterDto(string Name, string? Address, string? Format, double? Value);
 
@@ -149,7 +151,9 @@ public sealed record CatalogBlockDto(
     IReadOnlyDictionary<string, string> Automation,
     CatalogSourceDto Source,
     string? Description = null,
-    bool? AvailableInInstalledSigmaStudio = null);
+    bool? AvailableInInstalledSigmaStudio = null,
+    CatalogCompatibility? Adau1452Compatibility = null,
+    string? NativeType = null);
 
 public sealed record OperationErrorDto(string Code, string Message, IReadOnlyDictionary<string, object?>? Details = null);
 
@@ -188,7 +192,7 @@ public sealed record ControlChangeInput
 
 public sealed record ProjectOpenInput(string Path);
 
-public sealed record ProjectCreateInput(string Path, int SampleRateHz = 48000);
+public sealed record ProjectCreateInput(string Path, int SampleRateHz = 48000, string Chip = "ADAU1701");
 
 public sealed record ProjectSaveAsInput(string Path, bool Overwrite = false);
 

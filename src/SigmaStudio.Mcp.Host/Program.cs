@@ -16,7 +16,10 @@ builder.WebHost.UseUrls($"http://{sigmaOptions.Host}:{sigmaOptions.Port}");
 builder.Services.AddSingleton(sigmaOptions);
 builder.Services.AddSingleton<ProjectPathPolicy>();
 builder.Services.AddSingleton<GraphValidator>();
-builder.Services.AddSingleton(sp => new CatalogStore(Path.Combine(AppContext.BaseDirectory, "data", "catalog", "adau1701", "catalog.json")));
+var catalogDirectory = string.IsNullOrWhiteSpace(sigmaOptions.CatalogDirectory)
+    ? Path.Combine(AppContext.BaseDirectory, "data", "catalog")
+    : sigmaOptions.CatalogDirectory;
+builder.Services.AddSingleton(sp => CatalogStore.LoadFromDirectory(catalogDirectory));
 builder.Services.AddSingleton<ISigmaStudioAutomation>(sp => sigmaOptions.Backend.Equals("Bridge", StringComparison.OrdinalIgnoreCase)
     ? new NamedPipeSigmaStudioAutomation(sigmaOptions.BridgePipeName)
     : new InMemorySigmaStudioAutomation());

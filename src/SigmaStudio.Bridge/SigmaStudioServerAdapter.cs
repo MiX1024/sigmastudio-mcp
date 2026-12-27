@@ -10,6 +10,7 @@ namespace SigmaStudio.Bridge;
 public sealed class SigmaStudioServerAdapter
 {
     private readonly string? _configuredPath;
+    private readonly string? _configuredInstallPath;
     private Assembly? _assembly;
     private object? _server;
     private string? _projectPath;
@@ -21,8 +22,13 @@ public sealed class SigmaStudioServerAdapter
     private ProjectGraphDto? _liveGraph;
     private readonly SigmaStudioExportReader _exportReader = new();
     private string? _lastCheckpointDirectory;
+    private string? _lastKnownChip;
 
-    public SigmaStudioServerAdapter(string? configuredPath) => _configuredPath = configuredPath;
+    public SigmaStudioServerAdapter(string? configuredPath, string? configuredInstallPath = null)
+    {
+        _configuredPath = configuredPath;
+        _configuredInstallPath = configuredInstallPath;
+    }
 
     public string BackendName => IsLoaded ? "SigmaStudioServer" : "SigmaStudioServer-unavailable";
     public bool IsLoaded => _server is not null;
@@ -74,11 +80,13 @@ public sealed class SigmaStudioServerAdapter
             // Snapshot is also the diagnostics path; preserve an unavailable
             // snapshot instead of turning a missing local DLL into a pipe error.
         }
+        var chip = _liveGraph?.Project.Chip ?? _lastKnownChip ?? "Unknown";
+        var sampleRate = _liveGraph?.Project.SampleRateHz ?? 48000;
         var projectState = new ProjectStateDto(
             _projectPath,
             _projectPath is null ? null : Path.GetFileNameWithoutExtension(_projectPath),
-            _liveGraph?.Project.Chip ?? "ADAU1701",
-            _liveGraph?.Project.SampleRateHz ?? 48000,
+            chip,
+            sampleRate,
             _dirty,
             _designRevision,
             _runtimeRevision,
@@ -86,7 +94,7 @@ public sealed class SigmaStudioServerAdapter
             _state,
             _state == SigmaStudioState.ActiveDownloaded && _deployedDesignRevision == _designRevision);
         var graph = _liveGraph ?? new ProjectGraphDto(
-            new ProjectIdentityDto(_projectPath, _liveGraph?.Project.Chip ?? "ADAU1701", _liveGraph?.Project.SampleRateHz ?? 48000),
+            new ProjectIdentityDto(_projectPath, chip, sampleRate),
             [],
             [],
             _designRevision,
@@ -104,9 +112,10 @@ public sealed class SigmaStudioServerAdapter
             switch (method)
             {
                 case "project.create":
+                    _lastKnownChip = null;
                     return Invoke(method, "NEW_PROJECT");
                 case "project.open":
-                    return Invoke(method, "OPEN_PROJECT", RequiredString(payload, "path"));
+                    return OpenProject(RequiredString(payload, "path"));
                 case "project.save":
                     return Invoke(method, "SAVE_PROJECT");
                 case "project.saveAs":
@@ -140,17 +149,27 @@ public sealed class SigmaStudioServerAdapter
                 case "block.remove":
                     return Invoke(method, "REMOVE_OBJECT", RequiredString(payload, "block"));
                 case "connection.add":
+                {
                     var add = RequiredConnection(payload);
+                    if (!TryResolveServerPin(add.SourceBlock, add.SourcePinIndex, add.SourcePinName, isOutput: true, out var addSourcePin, out var addSourceError)) return addSourceError!;
+                    if (!TryResolveServerPin(add.TargetBlock, add.TargetPinIndex, add.TargetPinName, isOutput: false, out var addTargetPin, out var addTargetError)) return addTargetError!;
                     return Invoke(method, "CONNECT_OBJECT",
-                        add.SourceBlock, ToServerPinIndex(add.SourcePinIndex), add.TargetBlock, ToServerPinIndex(add.TargetPinIndex));
+                        add.SourceBlock, addSourcePin, add.TargetBlock, addTargetPin);
+                }
                 case "connection.remove":
+                {
                     var remove = RequiredConnection(payload);
+                    if (!TryResolveServerPin(remove.SourceBlock, remove.SourcePinIndex, remove.SourcePinName, isOutput: true, out var removeSourcePin, out var removeSourceError)) return removeSourceError!;
+                    if (!TryResolveServerPin(remove.TargetBlock, remove.TargetPinIndex, remove.TargetPinName, isOutput: false, out var removeTargetPin, out var removeTargetError)) return removeTargetError!;
                     return Invoke(method, "DISCONNECT_OBJECT",
-                        remove.SourceBlock, ToServerPinIndex(remove.SourcePinIndex), remove.TargetBlock, ToServerPinIndex(remove.TargetPinIndex));
+                        remove.SourceBlock, removeSourcePin, remove.TargetBlock, removeTargetPin);
+                }
                 case "project.checkpoint":
                     return CreateCheckpoint();
                 case "block.add":
+                    return AdapterResult.Failure("AUTOMATION_UNVERIFIED", $"The SigmaStudio 4.7 server API does not expose a verified mapping for '{method}'. No guessed object or property name was used.");
                 case "block.rename":
+                    return RenameBlock(payload);
                 case "block.setControls":
                     return AdapterResult.Failure("AUTOMATION_UNVERIFIED", $"The SigmaStudio 4.7 server API does not expose a verified mapping for '{method}'. No guessed object or property name was used.");
                 default:
@@ -163,25 +182,94 @@ public sealed class SigmaStudioServerAdapter
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         {
+            ResetServer();
             return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", ex.InnerException.Message);
         }
         catch (Exception ex)
         {
+            ResetServer();
             return AdapterResult.Failure("SIGMASTUDIO_SERVER_CONNECTION_FAILED", ex.Message);
         }
     }
 
     private AdapterResult Invoke(string operation, string methodName, params object?[] args)
     {
-        var method = _server!.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .Where(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase))
-            .FirstOrDefault(m => m.GetParameters().Length == args.Length);
-        if (method is null) return AdapterResult.Failure("SIGMASTUDIO_SERVER_CONNECTION_FAILED", $"No verified runtime method named '{methodName}' with {args.Length} parameter(s) was discovered.");
+        for (var attempt = 0; ; attempt++)
+        {
+            EnsureLoaded();
+            var server = _server!;
+            var method = server.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                .Where(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault(m => m.GetParameters().Length == args.Length);
+            if (method is null) return AdapterResult.Failure("SIGMASTUDIO_SERVER_CONNECTION_FAILED", $"No verified runtime method named '{methodName}' with {args.Length} parameter(s) was discovered.");
 
-        var returned = method.Invoke(_server, args);
-        if (returned is bool ok && !ok) return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", $"SigmaStudio returned false for '{methodName}'.");
-        ApplyState(operation, args);
-        return AdapterResult.Success(new { operation, method = methodName, returned });
+            try
+            {
+                var returned = method.Invoke(server, args);
+                if (returned is bool ok && !ok) return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", $"SigmaStudio returned false for '{methodName}'.");
+                ApplyState(operation, args);
+                return AdapterResult.Success(new { operation, method = methodName, returned });
+            }
+            catch (TargetInvocationException ex) when (attempt == 0 && IsStalePipeException(ex.InnerException))
+            {
+                ResetServer();
+            }
+            catch (Exception ex) when (attempt == 0 && IsStalePipeException(ex))
+            {
+                ResetServer();
+            }
+        }
+    }
+
+    /// <summary>
+    /// A SigmaStudio restart leaves the Bridge holding a proxy for a closed named
+    /// pipe. That fails immediately with IOException/CommunicationException rather
+    /// than a timeout; recreating the proxy once makes the next call succeed.
+    /// Timeouts are deliberately excluded because the request may already have
+    /// executed on SigmaStudio.
+    /// </summary>
+    private static bool IsStalePipeException(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            var typeName = current.GetType().FullName ?? string.Empty;
+            if (typeName.IndexOf("Timeout", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (typeName.IndexOf("CommunicationException", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                typeName.IndexOf("IOException", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                typeName.IndexOf("ObjectDisposedException", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (current.Message.IndexOf("pipe", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                current.Message.IndexOf("endpoint", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                current.Message.IndexOf("faulted", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        }
+        return false;
+    }
+
+    private AdapterResult OpenProject(string path)
+    {
+        // SigmaStudio 4.7 shows a modal "Selected File is currently Open" dialog
+        // and blocks the WCF server when OPEN_PROJECT is called for the file that
+        // is already active. Detect that case through UI Automation and treat the
+        // call as idempotent instead of hanging until the 30 s channel timeout.
+        var openPath = _projectPath ?? DiscoverOpenProjectPath();
+        if (!string.IsNullOrWhiteSpace(openPath) && PathsEqual(openPath!, path))
+        {
+            if (_liveGraph is not null && (_projectPath is null || PathsEqual(_projectPath, path)))
+            {
+                // Keep the already-observed graph and revision when the graph was
+                // read from this active project before project.open was called.
+                _projectPath = path;
+                _liveGraph = _liveGraph with { Project = _liveGraph.Project with { Path = path } };
+                _lastKnownChip = _liveGraph.Project.Chip;
+                if (_state is SigmaStudioState.NoProject or SigmaStudioState.NoApplication) _state = SigmaStudioState.DesignMode;
+            }
+            else
+            {
+                ApplyState("project.open", [path]);
+                _projectPath = path;
+            }
+            return AdapterResult.Success(new { operation = "project.open", method = "OPEN_PROJECT", returned = true, alreadyOpen = true });
+        }
+        return Invoke("project.open", "OPEN_PROJECT", path);
     }
 
     private void ApplyState(string operation, object?[] args)
@@ -194,6 +282,8 @@ public sealed class SigmaStudioServerAdapter
                 _designRevision++;
                 _dirty = true;
                 _deployedDesignRevision = null;
+                _liveGraph = null;
+                _lastKnownChip = null;
                 break;
             case "project.open":
                 _projectPath = args.Length == 1 ? args[0] as string : null;
@@ -203,6 +293,7 @@ public sealed class SigmaStudioServerAdapter
                 _dirty = false;
                 _deployedDesignRevision = null;
                 _liveGraph = null;
+                _lastKnownChip = null;
                 break;
             case "project.save":
             case "project.saveAs":
@@ -215,6 +306,19 @@ public sealed class SigmaStudioServerAdapter
                 _dirty = false;
                 _deployedDesignRevision = null;
                 _liveGraph = null;
+                _lastKnownChip = null;
+                break;
+            case "block.rename":
+                _designRevision++;
+                _dirty = true;
+                _state = SigmaStudioState.DesignMode;
+                _deployedDesignRevision = null;
+                if (_liveGraph is not null)
+                    _liveGraph = _liveGraph with
+                    {
+                        Freshness = GraphFreshness.Stale,
+                        Warnings = [.. (_liveGraph.Warnings ?? []), "Block renamed; graph.refreshLive is required to re-read the new object name and ID."]
+                    };
                 break;
             case "graph.link":
             case "graph.compile":
@@ -238,13 +342,15 @@ public sealed class SigmaStudioServerAdapter
 
     private AdapterResult ExportAndRefresh(string exportPath)
     {
-        var result = Invoke("project.export", "EXPORT_SYSTEM_FILES", exportPath);
+        var result = ExportSystemFiles(exportPath, out var compiledForExport);
         if (!result.Ok) return result;
         try
         {
             var directory = Path.GetDirectoryName(Path.GetFullPath(exportPath));
             if (string.IsNullOrWhiteSpace(directory)) throw new InvalidOperationException("The export path has no directory.");
             _liveGraph = _exportReader.Read(directory, _projectPath, _designRevision).Graph;
+            if (compiledForExport) _liveGraph = WithExportCompileWarning(_liveGraph);
+            _lastKnownChip = _liveGraph.Project.Chip;
             return AdapterResult.Success(new { exportPath, graph = _liveGraph });
         }
         catch (Exception ex)
@@ -260,9 +366,11 @@ public sealed class SigmaStudioServerAdapter
         var exportPath = Path.Combine(directory, "live-graph");
         try
         {
-            var result = Invoke("project.export", "EXPORT_SYSTEM_FILES", exportPath);
+            var result = ExportSystemFiles(exportPath, out var compiledForExport);
             if (!result.Ok) return result;
             _liveGraph = _exportReader.Read(directory, _projectPath, _designRevision).Graph;
+            if (compiledForExport) _liveGraph = WithExportCompileWarning(_liveGraph);
+            _lastKnownChip = _liveGraph.Project.Chip;
             return AdapterResult.Success(new { graph = _liveGraph, exportPath });
         }
         catch (Exception ex)
@@ -280,7 +388,7 @@ public sealed class SigmaStudioServerAdapter
         var directory = Path.Combine(Path.GetTempPath(), "sigmastudio-mcp", "checkpoint-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var exportPath = Path.Combine(directory, "checkpoint");
-        var result = Invoke("project.export", "EXPORT_SYSTEM_FILES", exportPath);
+        var result = ExportSystemFiles(exportPath, out var compiledForExport);
         if (!result.Ok)
         {
             try { Directory.Delete(directory, true); } catch { }
@@ -291,8 +399,40 @@ public sealed class SigmaStudioServerAdapter
             try { Directory.Delete(_lastCheckpointDirectory, true); } catch { }
         }
         _lastCheckpointDirectory = directory;
-        return AdapterResult.Success(new { path = directory, exportPath, rollback = "project.undo" });
+        return AdapterResult.Success(new { path = directory, exportPath, rollback = "project.undo", compiledForExport });
     }
+
+    private AdapterResult ExportSystemFiles(string exportPath, out bool compiledForExport)
+    {
+        compiledForExport = false;
+        if (!_dirty)
+        {
+            // SigmaStudio 4.7 disables Export System Files until Link/Compile has
+            // succeeded (a hardware connection is not needed). A failed export is
+            // harmless; compile and retry once.
+            var direct = Invoke("project.export", "EXPORT_SYSTEM_FILES", exportPath);
+            if (direct.Ok) return direct;
+        }
+
+        // After a structural edit or rename, EXPORT_SYSTEM_FILES may still return
+        // true while exporting the stale pre-edit NetList; COMPILE refreshes the
+        // link data. This was verified on ADAU1452: rename + export returned true
+        // with the old cell name until COMPILE ran.
+        var compile = Invoke("graph.compile", "COMPILE");
+        if (!compile.Ok)
+            return AdapterResult.Failure("EXPORT_REQUIRES_COMPILE", $"COMPILE did not succeed before EXPORT_SYSTEM_FILES: {compile.Error?.Message}");
+        compiledForExport = true;
+        return Invoke("project.export", "EXPORT_SYSTEM_FILES", exportPath);
+    }
+
+    private static ProjectGraphDto WithExportCompileWarning(ProjectGraphDto graph) => graph with
+    {
+        Warnings =
+        [
+            .. (graph.Warnings ?? []),
+            "EXPORT_REQUIRED_COMPILE: COMPILE ran before EXPORT_SYSTEM_FILES because the design had unsaved structural edits or export required a compiled design."
+        ]
+    };
 
     private AdapterResult CatalogDiscovery()
     {
@@ -314,40 +454,68 @@ public sealed class SigmaStudioServerAdapter
             var export = ExportLiveGraph();
             if (!export.Ok || _liveGraph is null) return export;
         }
-        var block = _liveGraph.Blocks.FirstOrDefault(candidate => string.Equals(candidate.Id, blockName, StringComparison.OrdinalIgnoreCase) || string.Equals(candidate.ObjectName, blockName, StringComparison.OrdinalIgnoreCase));
+        var block = _liveGraph.Blocks.FirstOrDefault(candidate => string.Equals(candidate.Id, blockName, StringComparison.OrdinalIgnoreCase) || string.Equals(candidate.ObjectName, blockName, StringComparison.OrdinalIgnoreCase) || string.Equals(candidate.FullObjectName, blockName, StringComparison.OrdinalIgnoreCase));
         if (block is null) return AdapterResult.Failure("BLOCK_NOT_FOUND", $"Block '{blockName}' was not found in the live graph.");
 
         var readCount = 0;
-        var controls = block.Controls.Select(control =>
+        var unreadable = new List<string>();
+        var warnings = new List<string>(_liveGraph.Warnings ?? []);
+        var controls = new List<ControlDto>(block.Controls.Count);
+        foreach (var control in block.Controls)
         {
-            if (!TryGetControlValue(block.ObjectName, control.Name, out var rawValue)) return control;
+            var probe = InvokeGetControlValue(block.ObjectName, control.AlgorithmIndex ?? 0, control.RepeatIndex ?? 0, control.Name);
+            if (!probe.Returned || probe.Values.Length == 0 || probe.Exception is not null)
+            {
+                unreadable.Add(control.ControlId ?? control.Name);
+                if (!string.IsNullOrWhiteSpace(probe.Exception))
+                    warnings.Add($"CONTROL_READBACK_UNAVAILABLE: {block.ObjectName}.{control.Name}: {FirstLine(probe.Exception!)}");
+                // Keep the export value as fallback, but make it explicit that it is not
+                // safe to write until a live readback succeeds.
+                controls.Add(control with { UpdateMode = "readback-unavailable" });
+                continue;
+            }
+
             readCount++;
-            var typedValue = JsonSerializer.SerializeToElement(rawValue).Clone();
-            var numericValue = rawValue is not bool && typedValue.TryGetDouble(out var number) ? number : (double?)null;
-            return control with
+            object? rawValue = probe.Values.Length == 1 ? probe.Values[0] : probe.Values;
+            JsonElement typedValue;
+            try
+            {
+                typedValue = JsonSerializer.SerializeToElement(rawValue).Clone();
+            }
+            catch (Exception ex)
+            {
+                unreadable.Add(control.ControlId ?? control.Name);
+                warnings.Add($"CONTROL_READBACK_UNAVAILABLE: {block.ObjectName}.{control.Name}: {FirstLine(ex.Message)}");
+                controls.Add(control with { UpdateMode = "readback-unavailable" });
+                continue;
+            }
+            var numericValue = rawValue is not bool && rawValue is not string && typedValue.ValueKind == JsonValueKind.Number && typedValue.TryGetDouble(out var number) ? number : (double?)null;
+            controls.Add(control with
             {
                 Value = numericValue,
                 ValueType = ControlValueJson.ValueType(typedValue),
-                TypedValue = numericValue is null ? typedValue : null,
+                TypedValue = typedValue,
                 Source = "live-sigmastudio-property",
-                Freshness = GraphFreshness.Fresh
-            };
-        }).ToArray();
-        var warnings = (_liveGraph.Warnings ?? []).ToList();
-        if (readCount == 0) warnings.Add($"CONTROL_READBACK_UNAVAILABLE: GET_OBJECT_PROPERTY did not return a value for '{block.ObjectName}'.");
+                Freshness = GraphFreshness.Fresh,
+                UpdateMode = string.Equals(control.UpdateMode, "write-unsupported", StringComparison.OrdinalIgnoreCase) ? control.UpdateMode : null
+            });
+        }
+        if (unreadable.Count > 0)
+            warnings.Add($"CONTROL_READBACK_UNAVAILABLE: {unreadable.Count} control(s) on '{block.ObjectName}' have no live readback: {string.Join(", ", unreadable.Take(8))}{(unreadable.Count > 8 ? ", ..." : string.Empty)}.");
+        if (readCount == 0 && block.Controls.Count > 0) warnings.Add($"CONTROL_READBACK_UNAVAILABLE: GET_OBJECT_PROPERTY did not return a value for '{block.ObjectName}'.");
         _liveGraph = GraphIdentity.WithIdentity(_liveGraph with
         {
             Blocks = _liveGraph.Blocks.Select(candidate => candidate.Id == block.Id ? candidate with { Controls = controls } : candidate).ToArray(),
             Warnings = warnings.Distinct(StringComparer.Ordinal).ToArray()
         });
-        return AdapterResult.Success(new { block = block.ObjectName, readCount, controls });
+        return AdapterResult.Success(new { block = block.ObjectName, readCount, unreadableControls = unreadable.ToArray(), controls });
     }
 
-    private bool TryGetControlValue(string objectName, string controlName, out object? value)
+    private static string FirstLine(string message)
     {
-        var probe = InvokeGetControlValue(objectName, 0, 0, controlName);
-        value = probe.Values.FirstOrDefault();
-        return probe.Returned && value is not null;
+        var trimmed = message.Trim();
+        var newline = trimmed.IndexOfAny(['\r', '\n']);
+        return newline >= 0 ? trimmed.Substring(0, newline) : trimmed;
     }
 
     private AdapterResult ProbeGetControlValue(JsonElement payload)
@@ -391,8 +559,37 @@ public sealed class SigmaStudioServerAdapter
 
     private AdapterResult SetControlValue(JsonElement payload) => InvokeSetControlValue(payload, probeOnly: false);
 
+    private AdapterResult RenameBlock(JsonElement payload)
+    {
+        var block = RequiredString(payload, "block");
+        var newName = RequiredString(payload, "newName");
+        var method = _server!.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, "SET_OBJECT_PROPERTY", StringComparison.OrdinalIgnoreCase) && candidate.GetParameters().Length == 3);
+        if (method is null) return AdapterResult.Failure("AUTOMATION_UNVERIFIED", "SET_OBJECT_PROPERTY with the documented three-parameter signature was not found.");
+        try
+        {
+            var returned = method.Invoke(_server, ["setName", block, new object?[] { newName }]);
+            var returnBool = returned is bool boolValue ? boolValue : true;
+            if (!returnBool)
+                return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", $"SigmaStudio returned false for 'SET_OBJECT_PROPERTY(setName)' while renaming '{block}' to '{newName}'.");
+            ApplyState("block.rename", [block, newName]);
+            return AdapterResult.Success(new { operation = "block.rename", method = "SET_OBJECT_PROPERTY", opcode = "setName", block, newName, returned = returnBool });
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            ResetServer();
+            return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", ex.InnerException.Message);
+        }
+        catch (Exception ex)
+        {
+            ResetServer();
+            return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", ex.Message);
+        }
+    }
+
     private AdapterResult InvokeSetControlValue(JsonElement payload, bool probeOnly)
     {
+        EnsureLoaded();
         var objectName = payload.TryGetProperty("objectName", out var objectNameElement)
             ? RequiredString(payload, "objectName")
             : RequiredString(payload, "block");
@@ -430,6 +627,7 @@ public sealed class SigmaStudioServerAdapter
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         {
+            ResetServer();
             if (!probeOnly) return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", ex.InnerException.Message);
             return AdapterResult.Success(new
             {
@@ -444,6 +642,7 @@ public sealed class SigmaStudioServerAdapter
         }
         catch (Exception ex)
         {
+            ResetServer();
             if (!probeOnly) return AdapterResult.Failure("SIGMASTUDIO_OPERATION_FAILED", ex.Message);
             return AdapterResult.Success(new
             {
@@ -460,24 +659,33 @@ public sealed class SigmaStudioServerAdapter
 
     private PropertyProbeResult InvokeGetControlValue(string objectName, int algorithmIndex, int repeatIndex, string controlName)
     {
-        var method = _server!.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .FirstOrDefault(candidate => string.Equals(candidate.Name, "GET_OBJECT_PROPERTY", StringComparison.OrdinalIgnoreCase) && candidate.GetParameters().Length == 4);
-        if (method is null) return new PropertyProbeResult(null, null, [], "GET_OBJECT_PROPERTY with the documented four-parameter signature was not found.");
+        for (var attempt = 0; ; attempt++)
+        {
+            EnsureLoaded();
+            var server = _server!;
+            var method = server.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                .FirstOrDefault(candidate => string.Equals(candidate.Name, "GET_OBJECT_PROPERTY", StringComparison.OrdinalIgnoreCase) && candidate.GetParameters().Length == 4);
+            if (method is null) return new PropertyProbeResult(null, null, [], "GET_OBJECT_PROPERTY with the documented four-parameter signature was not found.");
 
-        var arguments = PropertyInvocationBuilder.BuildGetControlValueArguments(objectName, algorithmIndex, repeatIndex, controlName);
-        try
-        {
-            var returned = method.Invoke(_server, arguments);
-            var values = arguments[2] as object[] ?? [];
-            return new PropertyProbeResult(FormatSignature(method), returned as bool? ?? true, values, null);
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException is not null)
-        {
-            return new PropertyProbeResult(FormatSignature(method), null, [], ex.InnerException.ToString());
-        }
-        catch (Exception ex)
-        {
-            return new PropertyProbeResult(FormatSignature(method), null, [], ex.ToString());
+            var arguments = PropertyInvocationBuilder.BuildGetControlValueArguments(objectName, algorithmIndex, repeatIndex, controlName);
+            try
+            {
+                var returned = method.Invoke(server, arguments);
+                var values = arguments[2] as object[] ?? [];
+                return new PropertyProbeResult(FormatSignature(method), returned as bool? ?? true, values, null);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                ResetServer();
+                if (attempt == 0 && IsStalePipeException(ex.InnerException)) continue;
+                return new PropertyProbeResult(FormatSignature(method), null, [], ex.InnerException.ToString());
+            }
+            catch (Exception ex)
+            {
+                ResetServer();
+                if (attempt == 0 && IsStalePipeException(ex)) continue;
+                return new PropertyProbeResult(FormatSignature(method), null, [], ex.ToString());
+            }
         }
     }
 
@@ -583,20 +791,70 @@ public sealed class SigmaStudioServerAdapter
         var targetPinIndex = nestedTarget.ValueKind != JsonValueKind.Undefined
             ? RequiredInt(target, "pinIndex")
             : RequiredInt(payload, "targetPinIndex");
-        return new ConnectionEndpoints(sourceBlock, sourcePinIndex, targetBlock, targetPinIndex);
+        var sourcePinName = nestedSource.ValueKind != JsonValueKind.Undefined
+            ? OptionalString(source, "pinName")
+            : OptionalString(payload, "sourcePinName");
+        var targetPinName = nestedTarget.ValueKind != JsonValueKind.Undefined
+            ? OptionalString(target, "pinName")
+            : OptionalString(payload, "targetPinName");
+        return new ConnectionEndpoints(sourceBlock, sourcePinIndex, sourcePinName, targetBlock, targetPinIndex, targetPinName);
     }
 
-    // EXPORT_SYSTEM_FILES exposes NetList P<n> pin labels as one-based graph
-    // indices, while the documented CONNECT_OBJECT/DISCONNECT_OBJECT server
-    // contract uses zero-based pin arguments. This conversion is based on the
-    // verified disposable Input -> Output fixture and is deliberately kept at
-    // the SigmaStudio adapter boundary; the public graph contract remains the
-    // exported graph index.
-    private static int ToServerPinIndex(int graphPinIndex)
+    private static string? OptionalString(JsonElement payload, string name) =>
+        payload.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString() : null;
+
+    // The exported graph keeps the NetList P<n> number as PinDto.Index, while the
+    // CONNECT_OBJECT/DISCONNECT_OBJECT server arguments are zero-based ordinals
+    // among the pins of one direction. ADAU1452 grown blocks interleave pins
+    // (a stereo Gain has inputs P1/P3 and outputs P2/P4), so P<n>-1 is not a
+    // valid translation; the graph pin list is the source of truth.
+    private bool TryResolveServerPin(string blockName, int graphPinIndex, string? pinName, bool isOutput, out int serverPinIndex, out AdapterResult? failure)
     {
-        if (graphPinIndex < 1)
-            throw new ArgumentException($"Graph pin index {graphPinIndex} is not a valid exported SigmaStudio P<n> index.");
-        return graphPinIndex - 1;
+        serverPinIndex = -1;
+        failure = null;
+        var graph = _liveGraph;
+        if (graph is null)
+        {
+            var export = ExportLiveGraph();
+            if (!export.Ok) { failure = export; return false; }
+            graph = _liveGraph;
+        }
+        var block = FindPinOwner(graph, blockName);
+        if (block is null)
+        {
+            var export = ExportLiveGraph();
+            if (!export.Ok) { failure = export; return false; }
+            graph = _liveGraph;
+            block = FindPinOwner(graph, blockName);
+        }
+        if (block is null)
+        {
+            failure = AdapterResult.Failure("BLOCK_NOT_FOUND", $"Block '{blockName}' was not found in the live graph.");
+            return false;
+        }
+        try
+        {
+            serverPinIndex = PinIndexMapping.ToServerPinIndex(block, graphPinIndex, pinName, isOutput);
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            failure = AdapterResult.Failure("PIN_NOT_FOUND", ex.Message);
+            return false;
+        }
+    }
+
+    private static BlockDto? FindPinOwner(ProjectGraphDto? graph, string blockName) => graph?.Blocks.FirstOrDefault(candidate =>
+        string.Equals(candidate.ObjectName, blockName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(candidate.Id, blockName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(candidate.FullObjectName, blockName, StringComparison.OrdinalIgnoreCase));
+
+    private void ResetServer()
+    {
+        // A WCF named-pipe fault poisons the client channel. The next operation
+        // must create a fresh SigmaStudioServer proxy; the SStudio process itself
+        // keeps running and serving new channels.
+        _server = null;
     }
 
     private void EnsureLoaded()
@@ -610,6 +868,7 @@ public sealed class SigmaStudioServerAdapter
         try
         {
             _server = Activator.CreateInstance(type);
+            TryEnableLoggingMode();
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         {
@@ -617,15 +876,27 @@ public sealed class SigmaStudioServerAdapter
         }
     }
 
+    private void TryEnableLoggingMode()
+    {
+        try
+        {
+            // SigmaStudio 4.7 can block its UI thread (and therefore the WCF
+            // server) on modal error dialogs for rejected control writes or
+            // invalid operations. The documented SetLoggingMode call suppresses
+            // those dialogs and logs them instead, so readback verification and
+            // operation return codes become the authoritative feedback channel.
+            var method = _server?.GetType().GetMethod("SET_LOGGING_MODE", BindingFlags.Instance | BindingFlags.Public);
+            method?.Invoke(_server, new object?[] { true });
+        }
+        catch
+        {
+            // Best effort: a failure to enable logging mode must not prevent the adapter from loading.
+        }
+    }
+
     private string? ResolvePath()
     {
-        if (!string.IsNullOrWhiteSpace(_configuredPath) && File.Exists(_configuredPath)) return _configuredPath;
-        var roots = new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
-        }.Where(p => !string.IsNullOrWhiteSpace(p));
-        return roots.SelectMany(root => Directory.Exists(root) ? Directory.EnumerateFiles(root, "Analog.SigmaStudioServer.dll", SearchOption.AllDirectories) : []).FirstOrDefault();
+        return SigmaStudioInstallLocator.FindServerDll(_configuredPath, _configuredInstallPath);
     }
 
     private static string MethodName(string method) => method switch
@@ -648,7 +919,7 @@ public sealed class SigmaStudioServerAdapter
         _ => method
     };
 
-    private sealed record ConnectionEndpoints(string SourceBlock, int SourcePinIndex, string TargetBlock, int TargetPinIndex);
+    private sealed record ConnectionEndpoints(string SourceBlock, int SourcePinIndex, string? SourcePinName, string TargetBlock, int TargetPinIndex, string? TargetPinName);
     private sealed record PropertyProbeResult(string? MethodSignature, bool? ReturnValue, object[] Values, string? Exception)
     {
         public bool Returned => ReturnValue is not false && Exception is null;

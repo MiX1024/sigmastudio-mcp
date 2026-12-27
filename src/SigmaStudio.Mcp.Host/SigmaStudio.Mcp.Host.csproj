@@ -12,6 +12,6 @@
     <ProjectReference Include="..\SigmaStudio.Graph\SigmaStudio.Graph.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="..\..\data\catalog\adau1701\catalog.json" Link="data\catalog\adau1701\catalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\data\catalog\**\catalog.json" Link="data\catalog\%(RecursiveDir)catalog.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

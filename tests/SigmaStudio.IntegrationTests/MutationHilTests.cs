@@ -55,7 +55,7 @@ public sealed class MutationHilTests
 
         var after = await runtime.BlockGetAsync(objectName, refreshControls: true, CancellationToken.None);
         Assert.True(after.Ok, after.Error?.Message);
-        var observed = FindControl(JsonSerializer.SerializeToElement(after.Data), controlName);
+        var observed = FindControl(JsonSerializer.SerializeToElement(after.Data, WebJson), controlName);
         Assert.True(JsonEquals(observed, requestedDocument.RootElement), "Production SET read-after-write did not match the requested value.");
 
         var restoreSnapshot = await automation.GetSnapshotAsync(CancellationToken.None);
@@ -67,7 +67,7 @@ public sealed class MutationHilTests
 
         var restored = await runtime.BlockGetAsync(objectName, refreshControls: true, CancellationToken.None);
         Assert.True(restored.Ok, restored.Error?.Message);
-        var restoredValue = FindControl(JsonSerializer.SerializeToElement(restored.Data), controlName);
+        var restoredValue = FindControl(JsonSerializer.SerializeToElement(restored.Data, WebJson), controlName);
         Assert.True(JsonEquals(restoredValue, oldValue), "Original control value was not restored.");
     }
 
@@ -83,6 +83,8 @@ public sealed class MutationHilTests
             : control.Value is double numeric
                 ? ControlValueJson.Number(numeric)
                 : default;
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private static JsonElement FindControl(JsonElement blockData, string controlName)
     {

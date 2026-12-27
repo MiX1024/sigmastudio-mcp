@@ -77,4 +77,23 @@ public sealed class RuntimeTests
         Assert.True(failed.RollbackSucceeded);
         Assert.Equal("BLOCK_NOT_FOUND", failed.Error!.Code);
     }
+
+    [Fact]
+    public async Task Project_create_records_the_requested_adau1452_chip_and_sample_rate()
+    {
+        var runtime = CreateRuntime();
+        var project = await runtime.ProjectCreateAsync(new ProjectCreateInput(Path.Combine(Path.GetTempPath(), "adau1452-demo.dspproj"), 96000, "ADAU1452"), CancellationToken.None);
+        Assert.True(project.Ok, project.Error?.Message);
+
+        var status = await runtime.StatusAsync(CancellationToken.None);
+        Assert.True(status.Ok, status.Error?.Message);
+        var state = Assert.IsType<ProjectStateDto>(status.Data);
+        Assert.Equal("ADAU1452", state.Chip);
+        Assert.Equal(96000, state.SampleRateHz);
+
+        var graph = await runtime.GraphGetAsync(new GraphGetInput("cached"), CancellationToken.None);
+        Assert.True(graph.Ok, graph.Error?.Message);
+        var graphData = Assert.IsType<ProjectGraphDto>(graph.Data);
+        Assert.Equal("ADAU1452", graphData.Project.Chip);
+    }
 }

@@ -31,14 +31,22 @@ public sealed class SigmaResources
 
     [McpServerResource(UriTemplate = "sigmastudio://catalog/adau1701", Name = "ADAU1701 block catalog", MimeType = "application/json")]
     [Description("Offline ADAU1701 block metadata and source provenance.")]
-    public async Task<TextResourceContents> Catalog(CancellationToken cancellationToken)
+    public async Task<TextResourceContents> CatalogAdau1701(CancellationToken cancellationToken)
     {
-        var result = await _runtime.BlockSearchAsync("", 100, cancellationToken);
+        var result = await _runtime.CatalogForChipAsync("ADAU1701", cancellationToken);
         return JsonResource("sigmastudio://catalog/adau1701", result);
     }
 
-    [McpServerResource(UriTemplate = "sigmastudio://blocks/{catalogId}", Name = "ADAU1701 block documentation", MimeType = "application/json")]
-    [Description("Normalized documentation for one ADAU1701 block.")]
+    [McpServerResource(UriTemplate = "sigmastudio://catalog/adau1452", Name = "ADAU1452 block catalog", MimeType = "application/json")]
+    [Description("Offline ADAU1452/Sigma300 block metadata and source provenance, generated from a SigmaStudio 4.7 export and official block documentation.")]
+    public async Task<TextResourceContents> CatalogAdau1452(CancellationToken cancellationToken)
+    {
+        var result = await _runtime.CatalogForChipAsync("ADAU1452", cancellationToken);
+        return JsonResource("sigmastudio://catalog/adau1452", result);
+    }
+
+    [McpServerResource(UriTemplate = "sigmastudio://blocks/{catalogId}", Name = "SigmaDSP block documentation", MimeType = "application/json")]
+    [Description("Normalized documentation for one ADAU1701 or ADAU1452 block.")]
     public async Task<TextResourceContents> Block(string catalogId, CancellationToken cancellationToken)
     {
         var result = await _runtime.BlockDocsAsync(catalogId, cancellationToken);

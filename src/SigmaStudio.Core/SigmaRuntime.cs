@@ -78,7 +78,7 @@ public sealed class SigmaRuntime
             _options.SigmaStudioInstallPath,
             serverPath,
             OperatingSystem.IsWindows() ? "not-probed" : "unavailable-non-windows",
-            "1.0.0",
+            "1.1.0",
             BackendName.Equals("InMemory", StringComparison.OrdinalIgnoreCase)
                 ? ["InMemory backend is active; SigmaStudio 4.7 hardware integration is not being exercised."]
                 : []);
@@ -115,8 +115,9 @@ public sealed class SigmaRuntime
         }
         if (string.Equals(input.Refresh, "compile", StringComparison.OrdinalIgnoreCase))
         {
-            var link = await MutateAsync("sigma_link", "graph.link", null, null, null, false, ct);
-            if (!link.Ok) return link;
+            // SigmaStudio 4.7 COMPILE performs link + compile without download.
+            // Calling LINK separately only opens the Link window and has no effect
+            // on the compiled/exportable state.
             var compile = await MutateAsync("sigma_compile", "graph.compile", null, null, null, false, ct);
             if (!compile.Ok) return compile;
             var live = await MutateAsync("sigma_graph_refresh_live", "graph.refreshLive", null, null, null, false, ct);
@@ -206,7 +207,19 @@ public sealed class SigmaRuntime
             string.IsNullOrWhiteSpace(query) ||
             b.Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             b.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            b.ToolboxPath.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(limit).ToArray());
+            b.ToolboxPath.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            b.Category.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            (b.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            b.CoresSupported.Any(core => core.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+            (b.NativeType?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)).Take(limit).ToArray());
+    }
+
+    public async Task<SigmaToolResult<object?>> CatalogForChipAsync(string? chip, CancellationToken ct)
+    {
+        return await ReadAsync("sigma_catalog", ct, _ => (object?)Catalog.Where(block =>
+            string.IsNullOrWhiteSpace(chip) ||
+            block.CoresSupported.Any(core => string.Equals(core, chip, StringComparison.OrdinalIgnoreCase)) ||
+            block.Id.StartsWith(chip + ".", StringComparison.OrdinalIgnoreCase)).ToArray());
     }
 
     public async Task<SigmaToolResult<object?>> BlockDocsAsync(string catalogId, CancellationToken ct)
@@ -285,30 +298,47 @@ public sealed class SigmaRuntime
             var current = await _automation.GetSnapshotAsync(ct);
             selectedBlock = FindBlock(current.Graph, selectedBlock.Id) ?? selectedBlock;
 
-            var requested = new List<(string Name, JsonElement Value)>();
-            var original = new List<(string Name, JsonElement Value)>();
+            var requested = new List<ControlValueChange>();
+            var original = new List<ControlValueChange>();
             foreach (var change in input.Changes)
             {
-                var control = FindControl(selectedBlock, change.Control);
-                if (control is null)
+                var matches = FindControls(selectedBlock, change.Control).ToArray();
+                if (matches.Length == 0)
                     return Failure(operation, "CONTROL_NOT_FOUND", $"Control '{change.Control}' was not found on block '{selectedBlock.ObjectName}'.", snapshot: current);
+                if (matches.Length > 1)
+                    return Failure(
+                        operation,
+                        "CONTROL_AMBIGUOUS",
+                        $"Control '{change.Control}' matches {matches.Length} repeated controls on block '{selectedBlock.ObjectName}'. Pass a controlId instead (for example '{matches[0].ControlId}').",
+                        new Dictionary<string, object?> { ["candidates"] = matches.Select(match => match.ControlId ?? match.Name).ToArray() },
+                        current);
+                var control = matches[0];
+                if (string.Equals(control.UpdateMode, "readback-unavailable", StringComparison.OrdinalIgnoreCase))
+                    return Failure(operation, "CONTROL_READBACK_UNAVAILABLE", $"Control '{control.Name}' on block '{selectedBlock.ObjectName}' has no live readback and cannot be written safely.", snapshot: current);
+                if (string.Equals(control.UpdateMode, "write-unsupported", StringComparison.OrdinalIgnoreCase))
+                    return Failure(operation, "CONTROL_WRITE_UNSUPPORTED", $"Control '{control.Name}' on block '{selectedBlock.ObjectName}' is read-only through this MCP because its write contract is not verified.", snapshot: current);
                 if (!ValidateControlValue(control, change.Value, out var validationError))
                     return Failure(operation, validationError!.Code, validationError.Message, snapshot: current);
                 var oldValue = CurrentControlValue(control);
                 if (oldValue.ValueKind == JsonValueKind.Undefined)
                     return Failure(operation, "CONTROL_READBACK_UNAVAILABLE", $"The current value for '{control.Name}' could not be read.", snapshot: current);
-                requested.Add((control.Name, change.Value.Clone()));
-                original.Add((control.Name, oldValue));
+                var algorithmIndex = control.AlgorithmIndex ?? 0;
+                var repeatIndex = control.RepeatIndex ?? 0;
+                requested.Add(new ControlValueChange(control.Name, control.ControlId, change.Value.Clone(), algorithmIndex, repeatIndex));
+                original.Add(new ControlValueChange(control.Name, control.ControlId, oldValue, algorithmIndex, repeatIndex));
             }
 
-            var applied = new List<(string Name, JsonElement Value)>();
+            var applied = new List<ControlValueChange>();
             foreach (var change in requested)
             {
                 var write = await _automation.ExecuteAsync(new AutomationCommand("block.setControl", new
                 {
                     block = selectedBlock.ObjectName,
                     control = change.Name,
-                    value = change.Value
+                    value = change.Value,
+                    algorithmIndex = change.AlgorithmIndex,
+                    repeatIndex = change.RepeatIndex,
+                    controlId = change.ControlId
                 }), ct);
                 if (!write.Ok)
                     return await FailedControlVerificationAsync(operation, write.ErrorCode ?? "CONTROL_WRITE_FAILED", write.ErrorMessage ?? "SigmaStudio rejected the control write.", write.Details, selectedBlock.ObjectName, applied, original, current, ct);
@@ -324,11 +354,20 @@ public sealed class SigmaRuntime
             var allMatch = true;
             foreach (var change in requested)
             {
-                var observedControl = afterBlock is null ? null : FindControl(afterBlock, change.Name);
+                var observedControl = afterBlock is null ? null : FindControl(afterBlock, change.ControlId ?? change.Name);
                 var observedValue = observedControl is null ? default : CurrentControlValue(observedControl);
                 var match = observedControl is not null && JsonValuesEqual(change.Value, observedValue);
                 allMatch &= match;
-                observed.Add(new { control = change.Name, requestedValue = change.Value, observedValue, match });
+                observed.Add(new
+                {
+                    control = change.Name,
+                    controlId = change.ControlId,
+                    algorithmIndex = change.AlgorithmIndex,
+                    repeatIndex = change.RepeatIndex,
+                    requestedValue = change.Value,
+                    observedValue,
+                    match
+                });
             }
 
             if (!allMatch)
@@ -368,8 +407,8 @@ public sealed class SigmaRuntime
         string message,
         IReadOnlyDictionary<string, object?>? details,
         string block,
-        IReadOnlyList<(string Name, JsonElement Value)> applied,
-        IReadOnlyList<(string Name, JsonElement Value)> original,
+        IReadOnlyList<ControlValueChange> applied,
+        IReadOnlyList<ControlValueChange> original,
         AutomationSnapshot snapshot,
         CancellationToken ct)
     {
@@ -378,7 +417,15 @@ public sealed class SigmaRuntime
         for (var index = applied.Count - 1; index >= 0; index--)
         {
             var old = original[index];
-            var restore = await _automation.ExecuteAsync(new AutomationCommand("block.setControl", new { block, control = old.Name, value = old.Value }), ct);
+            var restore = await _automation.ExecuteAsync(new AutomationCommand("block.setControl", new
+            {
+                block,
+                control = old.Name,
+                value = old.Value,
+                algorithmIndex = old.AlgorithmIndex,
+                repeatIndex = old.RepeatIndex,
+                controlId = old.ControlId
+            }), ct);
             if (!restore.Ok) rollbackSucceeded = false;
         }
         if (rollbackAttempted)
@@ -389,8 +436,9 @@ public sealed class SigmaRuntime
             var restoredBlock = FindBlock(restored.Graph, block);
             for (var index = 0; index < applied.Count && rollbackSucceeded; index++)
             {
-                var actual = restoredBlock is null ? default : FindControl(restoredBlock, original[index].Name);
-                rollbackSucceeded = actual is not null && JsonValuesEqual(original[index].Value, CurrentControlValue(actual));
+                var originalChange = original[index];
+                var actual = restoredBlock is null ? null : FindControl(restoredBlock, originalChange.ControlId ?? originalChange.Name);
+                rollbackSucceeded = actual is not null && JsonValuesEqual(originalChange.Value, CurrentControlValue(actual));
             }
             snapshot = restored;
         }
@@ -403,9 +451,14 @@ public sealed class SigmaRuntime
         string.Equals(candidate.ObjectName, block, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(candidate.FullObjectName, block, StringComparison.OrdinalIgnoreCase));
 
-    private static ControlDto? FindControl(BlockDto block, string control) => block.Controls.FirstOrDefault(candidate =>
-        string.Equals(candidate.Name, control, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(candidate.ControlId, control, StringComparison.OrdinalIgnoreCase));
+    private static IEnumerable<ControlDto> FindControls(BlockDto block, string control)
+    {
+        var byId = block.Controls.Where(candidate => string.Equals(candidate.ControlId, control, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (byId.Length > 0) return byId;
+        return block.Controls.Where(candidate => string.Equals(candidate.Name, control, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static ControlDto? FindControl(BlockDto block, string control) => FindControls(block, control).FirstOrDefault();
 
     private static JsonElement CurrentControlValue(ControlDto control)
     {
@@ -602,10 +655,28 @@ public sealed class SigmaRuntime
             case "setcontrol":
             {
                 var block = ResolveBlock(graph, GetRequiredString(operation, "blockId"));
-                var control = block?.Controls.FirstOrDefault(candidate => string.Equals(candidate.ControlId, GetOptionalString(operation, "controlId"), StringComparison.OrdinalIgnoreCase) || string.Equals(candidate.Name, GetOptionalString(operation, "control"), StringComparison.OrdinalIgnoreCase));
-                if (block is null || control is null) return TransactionTranslation.Failure("CONTROL_NOT_FOUND", "Transaction control was not found.");
+                if (block is null) return TransactionTranslation.Failure("BLOCK_NOT_FOUND", "Transaction block was not found.");
+                var controlId = GetOptionalString(operation, "controlId");
+                var controlName = GetOptionalString(operation, "control");
+                var matches = block.Controls.Where(candidate =>
+                    (!string.IsNullOrWhiteSpace(controlId) && string.Equals(candidate.ControlId, controlId, StringComparison.OrdinalIgnoreCase)) ||
+                    (string.IsNullOrWhiteSpace(controlId) && !string.IsNullOrWhiteSpace(controlName) && string.Equals(candidate.Name, controlName, StringComparison.OrdinalIgnoreCase))).ToArray();
+                if (matches.Length == 0) return TransactionTranslation.Failure("CONTROL_NOT_FOUND", "Transaction control was not found.");
+                if (matches.Length > 1) return TransactionTranslation.Failure("CONTROL_AMBIGUOUS", $"Transaction control '{controlName}' matches {matches.Length} repeated controls; use controlId.");
+                var control = matches[0];
+                if (string.Equals(control.UpdateMode, "readback-unavailable", StringComparison.OrdinalIgnoreCase))
+                    return TransactionTranslation.Failure("CONTROL_READBACK_UNAVAILABLE", $"Transaction control '{control.Name}' has no live readback.");
+                if (string.Equals(control.UpdateMode, "write-unsupported", StringComparison.OrdinalIgnoreCase))
+                    return TransactionTranslation.Failure("CONTROL_WRITE_UNSUPPORTED", $"Transaction control '{control.Name}' is read-only through this MCP.");
                 if (!operation.TryGetProperty("value", out var value)) return TransactionTranslation.Failure("INVALID_PARAMETERS", "Transaction control value is required.");
-                return TransactionTranslation.Success(new AutomationCommand("block.setControl", new { block = block.ObjectName, control = control.Name, value = value.Clone() }), false);
+                return TransactionTranslation.Success(new AutomationCommand("block.setControl", new
+                {
+                    block = block.ObjectName,
+                    control = control.Name,
+                    value = value.Clone(),
+                    algorithmIndex = control.AlgorithmIndex ?? 0,
+                    repeatIndex = control.RepeatIndex ?? 0
+                }), false);
             }
             default:
                 return TransactionTranslation.Failure("TRANSACTION_OPERATION_UNSUPPORTED", $"Unsupported transaction operation '{type}'.");
@@ -642,6 +713,8 @@ public sealed class SigmaRuntime
         public static TransactionTranslation Success(AutomationCommand command, bool structural) => new(true, command, structural, null, null);
         public static TransactionTranslation Failure(string code, string message) => new(false, null, false, code, message);
     }
+
+    private sealed record ControlValueChange(string Name, string? ControlId, JsonElement Value, int AlgorithmIndex, int RepeatIndex);
 
     private bool TryGetMutation(string id, out SigmaToolResult<object?> result)
     {

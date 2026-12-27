@@ -15,7 +15,33 @@ public sealed class CatalogStore
         _blocks = TryLoad(catalogPath) ?? BuiltIn();
     }
 
-    public string Version => "1.0.0";
+    private CatalogStore(IReadOnlyList<CatalogBlockDto> blocks) => _blocks = blocks;
+
+    /// <summary>
+    /// Loads every data/catalog/*/catalog.json file and merges the records.
+    /// Missing directories fall back to the built-in ADAU1701 fixture so the
+    /// in-memory backend and tests keep working without deployment assets.
+    /// </summary>
+    public static CatalogStore LoadFromDirectory(string? catalogRoot)
+    {
+        if (string.IsNullOrWhiteSpace(catalogRoot) || !Directory.Exists(catalogRoot)) return new CatalogStore();
+        var blocks = new List<CatalogBlockDto>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in Directory.EnumerateFiles(catalogRoot, "catalog.json", SearchOption.AllDirectories).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            var loaded = TryLoad(path);
+            if (loaded is null) continue;
+            foreach (var block in loaded)
+            {
+                if (!seen.Add(block.Id))
+                    throw new InvalidDataException($"Duplicate catalog block id '{block.Id}' in '{path}'.");
+                blocks.Add(block);
+            }
+        }
+        return blocks.Count == 0 ? new CatalogStore() : new CatalogStore(blocks);
+    }
+
+    public string Version => "1.1.0";
     public IReadOnlyList<CatalogBlockDto> Blocks => _blocks;
 
     private static IReadOnlyList<CatalogBlockDto>? TryLoad(string? path)

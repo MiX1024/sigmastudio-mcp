@@ -8,6 +8,7 @@ public sealed class SigmaStudioOptions
     public string? BridgePipeName { get; set; }
     public string? SigmaStudioServerPath { get; set; }
     public string? SigmaStudioInstallPath { get; set; }
+    public string? CatalogDirectory { get; set; }
     public string[] AllowedProjectRoots { get; set; } = [];
     public bool AllowArbitraryPaths { get; set; }
     public bool EnableRawParameterAccess { get; set; }

@@ -21,7 +21,7 @@ public sealed class SigmaTools
     [McpServerTool(Name = "sigma_diagnostics", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Run local SigmaStudio MCP diagnostics without changing the project.")]
     public Task<SigmaToolResult<object?>> Diagnostics(CancellationToken cancellationToken) => _runtime.DiagnosticsAsync(cancellationToken);
 
-    [McpServerTool(Name = "sigma_project_create", UseStructuredContent = true), Description("Create a usable ADAU1701 project in the configured project root.")]
+    [McpServerTool(Name = "sigma_project_create", UseStructuredContent = true), Description("Create a project through the backend. The InMemory backend creates a demo graph for the requested chip (ADAU1701 default, ADAU1452 supported); the live Bridge issues NEW_PROJECT, so use sigma_project_open with a prepared ADAU1452 template for hardware designs.")]
     public Task<SigmaToolResult<object?>> ProjectCreate(ProjectCreateInput input, CancellationToken cancellationToken) => _runtime.ProjectCreateAsync(input, cancellationToken);
 
     [McpServerTool(Name = "sigma_project_open", UseStructuredContent = true), Description("Open an existing SigmaStudio project through the configured backend.")]
@@ -48,7 +48,7 @@ public sealed class SigmaTools
     [McpServerTool(Name = "sigma_project_export", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Return the normalized export/graph representation of the current project.")]
     public Task<SigmaToolResult<object?>> ProjectExport(CancellationToken cancellationToken) => _runtime.ProjectExportAsync(cancellationToken);
 
-    [McpServerTool(Name = "sigma_graph_get", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Read the semantic DSP graph; refresh can be cached or compile.")]
+    [McpServerTool(Name = "sigma_graph_get", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Read the semantic DSP graph; refresh can be cached, live (compile automatically if SigmaStudio requires it for export), or compile.")]
     public Task<SigmaToolResult<object?>> GraphGet(GraphGetInput input, CancellationToken cancellationToken) => _runtime.GraphGetAsync(input, cancellationToken);
 
     [McpServerTool(Name = "sigma_graph_transaction", UseStructuredContent = true), Description("Execute a guarded multi-operation graph transaction with checkpoint, validation and rollback.")]
@@ -57,7 +57,7 @@ public sealed class SigmaTools
     [McpServerTool(Name = "sigma_graph_validate", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Validate graph block, pin and connection references.")]
     public Task<SigmaToolResult<object?>> GraphValidate(CancellationToken cancellationToken) => _runtime.GraphValidateAsync(cancellationToken);
 
-    [McpServerTool(Name = "sigma_block_search", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Search the offline ADAU1701 block knowledge base.")]
+    [McpServerTool(Name = "sigma_block_search", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Search the offline ADAU1701/ADAU1452 block knowledge base by id, name, category, description, supported chip or native type.")]
     public Task<SigmaToolResult<object?>> BlockSearch(string query = "", int limit = 20, CancellationToken cancellationToken = default) => _runtime.BlockSearchAsync(query, limit, cancellationToken);
 
     [McpServerTool(Name = "sigma_block_docs", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Return normalized, provenance-bearing documentation for a catalog block.")]
@@ -75,7 +75,7 @@ public sealed class SigmaTools
     [McpServerTool(Name = "sigma_block_get", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Read one block by stable blockId (or legacy objectName), including current control metadata; refreshControls forces a fresh live export.")]
     public Task<SigmaToolResult<object?>> BlockGet(string block, bool refreshControls = false, CancellationToken cancellationToken = default) => _runtime.BlockGetAsync(block, refreshControls, cancellationToken);
 
-    [McpServerTool(Name = "sigma_block_add", UseStructuredContent = true), Description("Add an ADAU1701 block using catalog metadata and a guarded mutation contract.")]
+    [McpServerTool(Name = "sigma_block_add", UseStructuredContent = true), Description("Add a block using catalog metadata and a guarded mutation contract. The live SigmaStudio 4.7 adapter still rejects unverified block insertion.")]
     public Task<SigmaToolResult<object?>> BlockAdd(BlockAddInput input, CancellationToken cancellationToken) => _runtime.BlockAddAsync(input, cancellationToken);
 
     [McpServerTool(Name = "sigma_block_remove", UseStructuredContent = true), Description("Remove a block and its connected edges using a guarded mutation contract.")]
@@ -87,7 +87,7 @@ public sealed class SigmaTools
     [McpServerTool(Name = "sigma_block_get_controls", ReadOnly = true, Idempotent = true, UseStructuredContent = true), Description("Return controls for a graph block.")]
     public Task<SigmaToolResult<object?>> BlockGetControls(string block, CancellationToken cancellationToken) => _runtime.BlockGetControlsAsync(block, cancellationToken);
 
-    [McpServerTool(Name = "sigma_block_set_control", UseStructuredContent = true), Description("Set one typed SigmaStudio control through the verified SET_OBJECT_PROPERTY contract. Call sigma_graph_get first, select a stable blockId, call sigma_block_get with refreshControls=true, and never invent a control name. Success requires live readback; failures attempt restoration.")]
+    [McpServerTool(Name = "sigma_block_set_control", UseStructuredContent = true), Description("Set one typed SigmaStudio control through the verified SET_OBJECT_PROPERTY contract. Call sigma_graph_get first, select a stable blockId, call sigma_block_get with refreshControls=true, and never invent a control name. Repeated controls (e.g. per-band EQ values) are addressed by their unique controlId (ctrl_<name>_r<repeat>). Success requires live readback; failures attempt restoration.")]
     public Task<SigmaToolResult<object?>> BlockSetControl(SetControlInput input, CancellationToken cancellationToken) => _runtime.BlockSetControlAsync(input, cancellationToken);
 
     [McpServerTool(Name = "sigma_block_set_controls", UseStructuredContent = true), Description("Apply typed control changes sequentially under one operation lock through the verified property contract. Success requires live readback; failures attempt restoration.")]
@@ -105,7 +105,7 @@ public sealed class SigmaTools
     [McpServerTool(Name = "sigma_compile", UseStructuredContent = true), Description("Compile the current design without downloading to hardware.")]
     public Task<SigmaToolResult<object?>> Compile(CancellationToken cancellationToken) => _runtime.CompileAsync(cancellationToken);
 
-    [McpServerTool(Name = "sigma_download", UseStructuredContent = true), Description("Download the compiled design to the connected ADAU1701 backend.")]
+    [McpServerTool(Name = "sigma_download", UseStructuredContent = true), Description("Download the compiled design to the connected backend. Hardware (USBi/DSP) is required; without it SigmaStudio reports an operation failure.")]
     public Task<SigmaToolResult<object?>> Download(CancellationToken cancellationToken) => _runtime.DownloadAsync(cancellationToken);
 
     [McpServerTool(Name = "sigma_deploy", UseStructuredContent = true), Description("Run link, compile and download as one serialized deployment operation.")]

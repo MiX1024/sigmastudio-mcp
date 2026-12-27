@@ -1,0 +1,1205 @@
+[
+  {
+    "id": "adau1452.input",
+    "name": "ADAU145x Inputs 0-15",
+    "toolboxPath": "Input/Output/Input",
+    "category": "I/O",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output 0-15",
+        "direction": "output"
+      }
+    ],
+    "controls": [],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Channel enable controls (Ch1..Ch16) do not appear in the 4.7 export Description and are reported as unreliable from SigmaStudioServer scripting; configure enabled input channels in a prepared template project.",
+      "Pin count/growth is configured per project; the live graph reports the pins actually exported (the test project uses two active input pins P1/P2)."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+input",
+      "reference": "SigmaStudio 4.7 local ADAU1452 export 2026-12-27; https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/inputoutput/input"
+    },
+    "description": "Sigma300 ADAU145x input block providing up to 16 input channels. Observed 4.7 export pins use interleaved O_C0_A0_Pn_out labels; only active channels are linked.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "ICInputADAU145X"
+  },
+  {
+    "id": "adau1452.output",
+    "name": "Output",
+    "toolboxPath": "Input/Output/Output",
+    "category": "I/O",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input",
+        "direction": "input"
+      }
+    ],
+    "outputs": [],
+    "controls": [
+      {
+        "name": "SelectedChannel",
+        "value": null,
+        "min": 0,
+        "unit": "channel",
+        "valueType": "number",
+        "description": "Zero-based output channel selector. Live GET_OBJECT_PROPERTY readback returned Int32 values 1, 6, 27, 28, 35, 36 on the reference project; the physical channel display (e.g. 32/33, 40/41) may use an offset. MCP writes are disabled (updateMode=write-unsupported): writing an invalid channel value raised a modal SigmaStudio \"Error Setting Control Value\" dialog (the Bridge suppresses dialogs with SET_LOGGING_MODE(true), but the valid channel set is not verified).",
+        "updateMode": "write-unsupported"
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "The 4.7 export Description omits Output controls; the graph normalizer synthesizes SelectedChannel from the official scripting sample, and live readback was verified on an ADAU1452 project (observed values 1/6/27/28/35/36).",
+      "SelectedChannel is exposed read-only (updateMode=write-unsupported). An invalid write raised a modal SigmaStudio error dialog; change output routing in the GUI or after validating the allowed channel values.",
+      "A new Output cell is inserted with INSERT_OBJECT_POINT(\"Output\", x, y) (verified locally), but it must be connected and compiled before the design is exportable."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+output",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudio/usingsigmastudio/scripting/python"
+    },
+    "description": "ADAU145x output cell; each Output block selects one hardware output channel with SelectedChannel. In the test project six outputs are renamed (e.g. 左低音, 右低音).",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "ICOutADAU145X"
+  },
+  {
+    "id": "adau1452.hw_gain",
+    "name": "Gain (HW slew)",
+    "toolboxPath": "Gain/Adjustable Gain/Clickless HW Slew",
+    "category": "Volume/Gain",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Input 2",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output 1",
+        "direction": "output"
+      },
+      {
+        "index": 1,
+        "name": "Output 2",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "Gain",
+        "value": null,
+        "min": -50,
+        "max": 50,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Current gain value; the exported description also reports Gain`max/Gain`min/Gain`res for this instance."
+      },
+      {
+        "name": "Gain`max",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Maximum allowed gain value for this instance."
+      },
+      {
+        "name": "Gain`min",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Minimum allowed gain value for this instance."
+      },
+      {
+        "name": "Gain`res",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Gain control resolution step."
+      },
+      {
+        "name": "slewType",
+        "value": null,
+        "valueType": "string",
+        "description": "Slew curve enum; the export shows e.g. Exponential2. Reading this enum through GET_OBJECT_PROPERTY faults the WCF channel in SigmaStudio 4.7 (observed 2026-12-27) so it is export-only until a safe contract is verified."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Stereo instances expose interleaved pins (inputs P1/P3, outputs P2/P4); mono instances use P1/P2. Server pin indices are direction-relative ordinals, not P<n>-1.",
+      "slewType is not live-readable through GET_OBJECT_PROPERTY in SigmaStudio 4.7; the MCP marks it readback-unavailable."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+hw_gain",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/gain/gain"
+    },
+    "description": "Gain block with clickless hardware slew. 4.7 Description: Gain`max, Gain`min, Gain`res, Gain, slewType. Observed control reads/writes for Gain and its sub-controls succeed and read back live.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "HWGainADAU145XAlg"
+  },
+  {
+    "id": "adau1452.growable_delay",
+    "name": "Growable Delay",
+    "toolboxPath": "Basic/Delay",
+    "category": "Delay",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Input 2",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output 1",
+        "direction": "output"
+      },
+      {
+        "index": 1,
+        "name": "Output 2",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "DelayValue",
+        "value": null,
+        "min": 0,
+        "unit": "samples",
+        "valueType": "number",
+        "description": "Delay in samples (or in the selected Unit). Observed values 0/144/134 with max 192 in the test project."
+      },
+      {
+        "name": "DelaySamples`max",
+        "value": null,
+        "unit": "samples",
+        "valueType": "number",
+        "description": "Maximum delay length for this instance (192 in the observed project)."
+      },
+      {
+        "name": "Memory",
+        "value": null,
+        "valueType": "number",
+        "description": "Memory mode selector; the 4.7 export shows an integer (1 in the observed project) without enum labels."
+      },
+      {
+        "name": "Unit",
+        "value": null,
+        "valueType": "number",
+        "description": "Value-unit selector; the 4.7 export shows an integer (1 in the observed project) without enum labels."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Stereo delay instances expose P1/P3 inputs and P2/P4 outputs; pin indices are direction-relative ordinals.",
+      "DelayValue, DelaySamples`max and Memory live readback was verified on the ADAU1452 test project."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+delay",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/basic/delay"
+    },
+    "description": "Growable delay block; 4.7 Description: DelaySamples`max, DelayValue, Memory, Unit.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "DelaySigma300PMAlg"
+  },
+  {
+    "id": "adau1452.multi_channel_hw_slew_eq",
+    "name": "Multi-Channel HW Slew - Single Precision",
+    "toolboxPath": "Filters/Multi-Channel HW Slew EQ",
+    "category": "Filters/EQ",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Filter In 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Filter In 2",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Filter Out 1",
+        "direction": "output"
+      },
+      {
+        "index": 1,
+        "name": "Filter Out 2",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "Frequency",
+        "value": null,
+        "unit": "Hz",
+        "valueType": "number",
+        "description": "Filter frequency for the repeat/band."
+      },
+      {
+        "name": "Frequency`lock",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Lock flag for the frequency control."
+      },
+      {
+        "name": "Frequency1",
+        "value": null,
+        "unit": "Hz",
+        "valueType": "number",
+        "description": "Secondary frequency value (e.g. shelving/crossover corner) for the repeat."
+      },
+      {
+        "name": "Gain",
+        "value": null,
+        "min": -50,
+        "max": 50,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Peak/stationary gain for the repeat."
+      },
+      {
+        "name": "Q",
+        "value": null,
+        "valueType": "number",
+        "description": "Q factor for the repeat."
+      },
+      {
+        "name": "Slope",
+        "value": null,
+        "valueType": "number",
+        "description": "Filter slope for the repeat."
+      },
+      {
+        "name": "Slope`res",
+        "value": null,
+        "valueType": "number",
+        "description": "Slope resolution step."
+      },
+      {
+        "name": "Boost",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Boost/cut value."
+      },
+      {
+        "name": "Boost`max",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Maximum boost value."
+      },
+      {
+        "name": "Boost`min",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Minimum boost value."
+      },
+      {
+        "name": "Boost`res",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Boost resolution step."
+      },
+      {
+        "name": "Position",
+        "value": null,
+        "min": 0,
+        "max": 200,
+        "valueType": "number",
+        "description": "Boost position control (0..200)."
+      },
+      {
+        "name": "FilterEnable",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Enable flag for the repeat."
+      },
+      {
+        "name": "PhaseShifted",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Phase-shifted filter option."
+      },
+      {
+        "name": "ShelvingType",
+        "value": null,
+        "valueType": "number",
+        "description": "Shelving type selector (observed integer values)."
+      },
+      {
+        "name": "Type",
+        "value": null,
+        "valueType": "number",
+        "description": "Filter type selector (observed integer values)."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Growth = number of bands and GrowthB = number of audio channels (observed: 4 bands x 2 channels). Controls repeat once per band; exported controls use unique ids ctrl_<name>_r<repeat>. Bare repeated names such as Q are ambiguous and the MCP requires the controlId.",
+      "The block has no standalone 2.5.x wiki page; names come from the SigmaStudio 4.7 Description dump. Per-instance limits are exposed as Gain`max/min/res and Boost`max/min/res."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+multi_channel_hw_slew_eq",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/filters"
+    },
+    "description": "Multi-band, multi-channel parametric EQ with hardware slew (EQS300MultiSPHWSlewP1Alg). Observed 4 bands x 2 channels on the test project: 64 exported controls, live readback verified for Q repeat 0..3.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "EQS300MultiSPHWSlewP1Alg"
+  },
+  {
+    "id": "adau1452.signal_mixer",
+    "name": "Signal MixerC",
+    "toolboxPath": "Mixers and Splitters/Single Control Mixer",
+    "category": "Mixers",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Mix In 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Mix In 2",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Mixed Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "The 4.7 export Description is empty for this block, so no controls were exported. Live probes of Gain and Gain`max returned false; the Single Control Mixer exposes a gain parameter (SingleCtrlMixerS300N gain HexArray) and GUI control names must be probed at runtime."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+signal_mixer",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/mixersandsplitters/singlecontrolmixer"
+    },
+    "description": "Single Control Mixer (SingleCtrlMixerS300N), rendered as Signal MixerC. 2 inputs and 1 output in the observed project; growth and mixer inputs can vary per design.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "SingleCtrlMixerS300"
+  },
+  {
+    "id": "adau1452.rms_table",
+    "name": "Mono 1 RMS",
+    "toolboxPath": "Basic/RMS Table",
+    "category": "Basic",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input Signal",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Table Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "HoldTime",
+        "value": null,
+        "unit": "samples",
+        "valueType": "number",
+        "description": "Hold time for the RMS detector."
+      },
+      {
+        "name": "Decay",
+        "value": null,
+        "unit": "dB/s",
+        "valueType": "number",
+        "description": "Decay rate."
+      },
+      {
+        "name": "TimeConstant",
+        "value": null,
+        "valueType": "number",
+        "description": "RMS integration time constant."
+      },
+      {
+        "name": "Coefficients",
+        "value": null,
+        "valueType": "array",
+        "description": "32-entry coefficient table. The 4.7 export joins entries with '$'; live readback returns a double[32] array."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Coefficients is an array control; live GET returned double[32]. Validate writes carefully and read back."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+rms_table",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/basic/rmstable"
+    },
+    "description": "RMS Table block; 4.7 Description lists HoldTime, Decay, TimeConstant, Coefficients (array). Live readback verified for scalar controls and Coefficients.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "RMSTableAlgS300"
+  },
+  {
+    "id": "adau1452.loudness_ext",
+    "name": "L&H Loudness w/Ext Vol Ctrl",
+    "toolboxPath": "ADI Algorithms/Loudness",
+    "category": "ADI Algorithms",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Audio In 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Audio In 2",
+        "direction": "input"
+      },
+      {
+        "index": 2,
+        "name": "External Volume Control",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Audio Out 1",
+        "direction": "output"
+      },
+      {
+        "index": 1,
+        "name": "Audio Out 2",
+        "direction": "output"
+      }
+    ],
+    "controls": [],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "The 4.7 export Description is empty for this block. The public wiki documents Volume, LowLevel/Level, HighLevel, LowFrequency, HighFrequency, Step and FilterType, but the exact 4.7 control names must be probed at runtime."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+loudness_ext",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/adialgorithms/loudness"
+    },
+    "description": "L&H Loudness with external volume control (LoudnessLHExt42Alg). Observed pins: inputs P1/P2/P4, outputs P3/P5 (P4 is the external volume-control input).",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "LoudnessLHExt42Alg"
+  },
+  {
+    "id": "adau1452.avc",
+    "name": "AVC",
+    "toolboxPath": "ADI Algorithms/AVC",
+    "category": "ADI Algorithms",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Audio In 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Audio In 2",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Audio Out 1",
+        "direction": "output"
+      },
+      {
+        "index": 1,
+        "name": "Audio Out 2",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "Level",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Target output level."
+      },
+      {
+        "name": "MaxGain",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Maximum gain applied by the AVC."
+      },
+      {
+        "name": "MaxAttenuation",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Maximum attenuation applied by the AVC."
+      },
+      {
+        "name": "DecayTime",
+        "value": null,
+        "valueType": "number",
+        "description": "Decay time."
+      },
+      {
+        "name": "LevelFreeze",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Level freeze threshold."
+      },
+      {
+        "name": "OnOff",
+        "value": null,
+        "valueType": "boolean",
+        "description": "AVC enable flag."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Controls come from the 4.7 Description (Level, MaxGain, MaxAttenuation, DecayTime, LevelFreeze, OnOff); stereo instances expose P1/P3 inputs and P2/P4 outputs."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+avc",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/adialgorithms/avc"
+    },
+    "description": "Automatic Volume Control assembly for ADAU145x (TV_AVCassembly145X).",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "TV_AVCassembly145X"
+  },
+  {
+    "id": "adau1452.single_band_level",
+    "name": "Single Band",
+    "toolboxPath": "Basic/Level Detectors/Single Band Level Detector",
+    "category": "Basic/Level Detectors",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Pass-Thru Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "MaxRange",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Maximum display range (0 in the observed project)."
+      },
+      {
+        "name": "MinRange",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Minimum display range (-96 in the observed project)."
+      },
+      {
+        "name": "IsLinear",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Use a linear scale."
+      },
+      {
+        "name": "Units",
+        "value": null,
+        "valueType": "string",
+        "enum": [
+          "dB",
+          "Linear"
+        ],
+        "description": "Display units; live readback returned the string dB and a write to Linear read back successfully."
+      },
+      {
+        "name": "Inv_Display",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Invert the display scale."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Observed output pin is the pass-thru output. The algorithm has a single pass-thru output even though its export pin label is P2."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+single_band_level",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/basic/singlebandleveldetector"
+    },
+    "description": "Single Band level detector (SingleBandLevelDetS300). 4.7 Description: MaxRange, MinRange, IsLinear, Units, Inv_Display. Live readback verified including string Units.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "SingleBandLevelDetS300"
+  },
+  {
+    "id": "adau1452.signal_detection",
+    "name": "Signal Detection Algorithm",
+    "toolboxPath": "Basic/Signal Detection",
+    "category": "Basic",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "Duration",
+        "value": null,
+        "valueType": "number",
+        "description": "Detection duration / debounce."
+      },
+      {
+        "name": "DBThreshold",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Detection threshold."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "The exported friendly name in the test project is 'Signal Detection Algorihm' (sic); catalog uses the corrected display name."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+signal_detection",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/basic/signaldetect"
+    },
+    "description": "Signal detection block (SignalDetectAlgS300). 4.7 Description: Duration, DBThreshold.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "SignalDetectAlgS300"
+  },
+  {
+    "id": "adau1452.adi_surround",
+    "name": "ADIsurround",
+    "toolboxPath": "Gain/ADIsurround",
+    "category": "Gain/Surround",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Input 2",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output 1",
+        "direction": "output"
+      },
+      {
+        "index": 1,
+        "name": "Output 2",
+        "direction": "output"
+      },
+      {
+        "index": 2,
+        "name": "Output 3",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "Size",
+        "value": null,
+        "valueType": "number",
+        "description": "Surround size selector (observed integer 1)."
+      },
+      {
+        "name": "Mode",
+        "value": null,
+        "valueType": "number",
+        "description": "Surround mode selector (observed integer 7)."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": true,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Controls come from the 4.7 Description (Size, Mode); the surrounding delay/filter/gain parameters are exposed as DSP parameters rather than GUI controls."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+adi_surround",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/gain/adisurround"
+    },
+    "description": "ADIsurround stereo-to-surround algorithm (ADIsurroundAlgS300).",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "ADIsurroundAlgS300"
+  },
+  {
+    "id": "adau1452.logic_gate",
+    "name": "LOGICst",
+    "toolboxPath": "Arithmetic and Logic/Logic Gate",
+    "category": "Arithmetic and Logic",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input 1",
+        "direction": "input"
+      },
+      {
+        "index": 1,
+        "name": "Input 2",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "The 4.7 export omits module metadata for logic blocks (no Description/ModuleParameter). Configuration lives in the generated register export and is not exposed as live controls through the current catalog."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+logic_gate",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/arithmeticandlogic/logicgate"
+    },
+    "description": "Logic gate block (LogicAlgstSigma300). Two inputs and one output in the test project.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "LogicAlgstSigma300"
+  },
+  {
+    "id": "adau1452.gpo",
+    "name": "General Purpose Output",
+    "toolboxPath": "Input/Output/General Purpose Output",
+    "category": "I/O",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input",
+        "direction": "input"
+      }
+    ],
+    "outputs": [],
+    "controls": [],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "The 4.7 export omits module metadata for GPO blocks; configuration lives in the generated register export."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+gpo",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/inputoutput/gpioinput"
+    },
+    "description": "General Purpose Output block (GPOAlg300) driven by a logic signal in the test project.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "GPOAlg300"
+  },
+  {
+    "id": "adau1452.invert",
+    "name": "Invert",
+    "toolboxPath": "Basic/Invert",
+    "category": "Basic",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "OnOff",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Invert enable flag."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Live readback of OnOff returns a boolean; setting true/false read back correctly in the test project."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+invert",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/basic/invert"
+    },
+    "description": "Inverter block (EQS300Invert). 4.7 Description: OnOff.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "EQS300Invert"
+  },
+  {
+    "id": "adau1452.super_bass",
+    "name": "Optimized Mono Super Bass SW Slew",
+    "toolboxPath": "ADI Algorithms/Super Bass",
+    "category": "ADI Algorithms",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [
+      {
+        "index": 0,
+        "name": "Input",
+        "direction": "input"
+      }
+    ],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "XOver",
+        "value": null,
+        "unit": "Hz",
+        "valueType": "number",
+        "description": "Crossover frequency."
+      },
+      {
+        "name": "Dist",
+        "value": null,
+        "valueType": "number",
+        "description": "Harmonic distortion / bass enhancement amount."
+      },
+      {
+        "name": "PostG",
+        "value": null,
+        "unit": "dB",
+        "valueType": "number",
+        "description": "Post gain."
+      },
+      {
+        "name": "OnOff",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Effect enable flag."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Controls come from the 4.7 Description (XOver, Dist, PostG, OnOff); the block is mono (1 input/1 output)."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+super_bass",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/adialgorithms/superbass"
+    },
+    "description": "Optimized Mono Super Bass with software slew (SuperBassAlgS300).",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "SuperBassAlgS300"
+  },
+  {
+    "id": "adau1452.dc_input",
+    "name": "DC-Input",
+    "toolboxPath": "Sources/DC Input",
+    "category": "Sources",
+    "coresSupported": [
+      "ADAU1452"
+    ],
+    "adau1701Compatibility": "Unknown",
+    "inputs": [],
+    "outputs": [
+      {
+        "index": 0,
+        "name": "DC Output",
+        "direction": "output"
+      }
+    ],
+    "controls": [
+      {
+        "name": "FormatL",
+        "value": null,
+        "unit": "bits",
+        "valueType": "number",
+        "description": "Fixed-point integer format (L bits)."
+      },
+      {
+        "name": "FormatM",
+        "value": null,
+        "unit": "bits",
+        "valueType": "number",
+        "description": "Fixed-point fractional format (M bits)."
+      },
+      {
+        "name": "DC",
+        "value": null,
+        "valueType": "number",
+        "description": "DC value."
+      },
+      {
+        "name": "IsDBSelected",
+        "value": null,
+        "valueType": "boolean",
+        "description": "Treat DC value as dB."
+      }
+    ],
+    "dspParameters": [],
+    "growSupported": false,
+    "addAlgorithmSupported": false,
+    "resourceUsage": {},
+    "warnings": [
+      "Controls come from the 4.7 Description (FormatL, FormatM, DC, IsDBSelected)."
+    ],
+    "automation": {
+      "insert": "runtime-discovery-required"
+    },
+    "source": {
+      "publisher": "Analog Devices",
+      "retrievedAt": "2026-12-27T00:00:00Z",
+      "contentHash": "adau1452-export-2026-12-27+dc_input",
+      "reference": "https://wiki.analog.com/resources/tools-software/sigmastudiov2/modules/sources/dcinput"
+    },
+    "description": "Constant DC source (DCInpAlg145X). 4.7 export labels it 'DC-Input'.",
+    "availableInInstalledSigmaStudio": true,
+    "adau1452Compatibility": "Supported",
+    "nativeType": "DCInpAlg145X"
+  }
+]

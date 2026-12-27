@@ -4,13 +4,14 @@ using System.Text;
 
 namespace SigmaStudio.Bridge;
 
-public sealed record BridgeOptions(string PipeName, string? SigmaStudioServerPath)
+public sealed record BridgeOptions(string PipeName, string? SigmaStudioServerPath, string? SigmaStudioInstallPath = null)
 {
     public static BridgeOptions Parse(string[] args)
     {
         var path = GetOption(args, "--sigmaStudioServerPath");
+        var installPath = GetOption(args, "--sigmaStudioInstallPath");
         var pipe = GetOption(args, "--pipe") ?? PipeNameForCurrentUser();
-        return new BridgeOptions(pipe, path);
+        return new BridgeOptions(pipe, path, installPath);
     }
 
     public static string PipeNameForCurrentUser()

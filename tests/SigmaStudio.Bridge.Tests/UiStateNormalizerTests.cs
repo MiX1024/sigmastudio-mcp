@@ -10,6 +10,8 @@ public sealed class UiStateNormalizerTests
     [InlineData("100% Active: Downloaded", SigmaStudioState.ActiveDownloaded)]
     [InlineData("Ready: Compiled", SigmaStudioState.ReadyCompiled)]
     [InlineData("Ready - Download", SigmaStudioState.ReadyCompiled)]
+    [InlineData("Compiled, Comms Failed", SigmaStudioState.ReadyCompiled)]
+    [InlineData("Comms Failed", SigmaStudioState.Error)]
     [InlineData("Design Mode", SigmaStudioState.DesignMode)]
     [InlineData("unexpected state", SigmaStudioState.Unknown)]
     public void Normalizes_observed_status_without_losing_unknowns(string rawText, SigmaStudioState expected)

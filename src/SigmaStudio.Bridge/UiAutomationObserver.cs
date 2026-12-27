@@ -20,6 +20,12 @@ public sealed class UiAutomationObserver
     private long _captureSequence;
     private DateTimeOffset _lastCaptureReadAt = DateTimeOffset.MinValue;
     private static readonly TimeSpan SnapshotCaptureCacheTtl = TimeSpan.FromMilliseconds(500);
+    // UI Automation descendant searches over the huge SigmaStudio MDI tree are
+    // expensive (multi-second). Cache the located window/status-bar elements and
+    // only re-read their current properties on later snapshots.
+    private AutomationElement? _statusSigma;
+    private AutomationElement? _statusBar;
+    private AutomationElement? _statusPane;
 
     public bool IsAvailable => Environment.OSVersion.Platform == PlatformID.Win32NT;
     public string? CaptureWarning
@@ -35,19 +41,77 @@ public sealed class UiAutomationObserver
     public UiStateObservationDto ReadStatusObservation()
     {
         if (!IsAvailable) return new UiStateObservationDto(false, null, null, null, null);
-        var root = AutomationElement.RootElement;
-        var windows = root.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window));
-        var candidates = windows.Cast<AutomationElement>()
-            .Where(w => (w.Current.Name ?? "").IndexOf("SigmaStudio", StringComparison.OrdinalIgnoreCase) >= 0)
-            .ToArray();
-        var sigma = candidates.FirstOrDefault(IsSigmaStudioProcess);
-        var rawText = FindStatusText(sigma);
+        var (sigma, statusBar, pane) = GetStatusElements();
+        var rawText = ReadStatusText(sigma, statusBar, pane);
         return new UiStateObservationDto(
             sigma is not null,
             sigma?.Current.Name,
             rawText,
-            FindStatusControl(sigma),
+            statusBar?.Current.AutomationId ?? statusBar?.Current.Name,
             UiStateNormalizer.Normalize(rawText));
+    }
+
+    private void ClearStatusElementCache()
+    {
+        _statusSigma = null;
+        _statusBar = null;
+        _statusPane = null;
+    }
+
+    private (AutomationElement? Sigma, AutomationElement? StatusBar, AutomationElement? Pane) GetStatusElements()
+    {
+        if (_statusSigma is not null && _statusBar is not null)
+        {
+            try
+            {
+                _ = _statusSigma.Current.ProcessId;
+                _ = _statusBar.Current.AutomationId;
+                if (_statusPane is null)
+                    _statusPane = _statusBar.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusBar.Pane2"));
+                if (_statusPane is not null) _ = _statusPane.Current.Name;
+                return (_statusSigma, _statusBar, _statusPane);
+            }
+            catch (ElementNotAvailableException)
+            {
+                ClearStatusElementCache();
+            }
+            catch (InvalidOperationException)
+            {
+                ClearStatusElementCache();
+            }
+        }
+
+        var sigma = FindSigmaWindow();
+        if (sigma is null)
+        {
+            ClearStatusElementCache();
+            return (null, null, null);
+        }
+
+        AutomationElement? chosenBar = null;
+        AutomationElement? chosenPane = null;
+        var statusBars = sigma.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.StatusBar));
+        foreach (var statusBar in statusBars.Cast<AutomationElement>())
+        {
+            try
+            {
+                var pane = statusBar.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusBar.Pane2"));
+                if (pane is not null)
+                {
+                    chosenBar = statusBar;
+                    chosenPane = pane;
+                    break;
+                }
+                chosenBar ??= statusBar;
+            }
+            catch (ElementNotAvailableException)
+            {
+            }
+        }
+        _statusSigma = sigma;
+        _statusBar = chosenBar;
+        _statusPane = chosenPane;
+        return (_statusSigma, _statusBar, _statusPane);
     }
 
     public object ReadCapture()
@@ -461,15 +525,13 @@ public sealed class UiAutomationObserver
         return string.Join(" | ", parts.Distinct(StringComparer.Ordinal).Take(32));
     }
 
-    private static string? FindStatusText(AutomationElement? sigma)
+    private static string? ReadStatusText(AutomationElement? sigma, AutomationElement? statusBar, AutomationElement? pane)
     {
-        if (sigma is null) return null;
-        var statusBars = sigma.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.StatusBar));
-        foreach (var statusBar in statusBars.Cast<AutomationElement>())
+        try
         {
-            var pane = statusBar.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "StatusBar.Pane2"));
-            var paneText = pane is null ? null : pane.Current.Name;
+            var paneText = pane?.Current.Name;
             if (!string.IsNullOrWhiteSpace(paneText)) return paneText;
+            if (statusBar is null) return null;
             var current = statusBar.Current;
             var candidates = new List<string?>
             {
@@ -478,11 +540,17 @@ public sealed class UiAutomationObserver
                 ReadValue(statusBar)
             };
             candidates.AddRange(statusBar.FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(child => child.Current.Name));
-            var valid = candidates.Where(text => IsStatusText(text, current.AutomationId, sigma.Current.Name)).ToArray();
-            var value = valid.FirstOrDefault(text => text!.IndexOf("active", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("download", StringComparison.OrdinalIgnoreCase) >= 0) ?? valid.FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(value)) return value;
+            var valid = candidates.Where(text => IsStatusText(text, current.AutomationId, sigma?.Current.Name)).ToArray();
+            return valid.FirstOrDefault(text => text!.IndexOf("active", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("download", StringComparison.OrdinalIgnoreCase) >= 0) ?? valid.FirstOrDefault();
         }
-        return null;
+        catch (ElementNotAvailableException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static bool IsStatusText(string? value, string? automationId, string? windowName)
@@ -492,14 +560,6 @@ public sealed class UiAutomationObserver
         if (string.Equals(value, windowName, StringComparison.OrdinalIgnoreCase)) return false;
         if (Path.IsPathRooted(value) || value!.EndsWith(".dspproj", StringComparison.OrdinalIgnoreCase)) return false;
         return true;
-    }
-
-    private static string? FindStatusControl(AutomationElement? sigma)
-    {
-        if (sigma is null) return null;
-        var statusBar = sigma.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.StatusBar))
-            .Cast<AutomationElement>().FirstOrDefault();
-        return statusBar?.Current.AutomationId ?? statusBar?.Current.Name;
     }
 
     private static string? ReadValue(AutomationElement element)

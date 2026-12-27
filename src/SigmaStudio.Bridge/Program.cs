@@ -8,7 +8,7 @@ Console.CancelKeyPress += (_, e) =>
     cts.Cancel();
 };
 
-var adapter = new SigmaStudioServerAdapter(options.SigmaStudioServerPath);
+var adapter = new SigmaStudioServerAdapter(options.SigmaStudioServerPath, options.SigmaStudioInstallPath);
 var observer = new UiAutomationObserver();
 var server = new NamedPipeBridgeServer(options, adapter, observer);
 Console.WriteLine($"SigmaStudio Bridge listening on {options.PipeName}");

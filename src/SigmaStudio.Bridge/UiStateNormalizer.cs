@@ -15,6 +15,8 @@ public static class UiStateNormalizer
         if (normalized.IndexOf("ready", StringComparison.OrdinalIgnoreCase) >= 0 &&
             (normalized.IndexOf("compiled", StringComparison.OrdinalIgnoreCase) >= 0 || normalized.IndexOf("download", StringComparison.OrdinalIgnoreCase) >= 0)) return SigmaStudioState.ReadyCompiled;
         if (normalized.IndexOf("design", StringComparison.OrdinalIgnoreCase) >= 0 && normalized.IndexOf("mode", StringComparison.OrdinalIgnoreCase) >= 0) return SigmaStudioState.DesignMode;
+        if (normalized.IndexOf("comms", StringComparison.OrdinalIgnoreCase) >= 0 && normalized.IndexOf("failed", StringComparison.OrdinalIgnoreCase) >= 0)
+            return normalized.IndexOf("compiled", StringComparison.OrdinalIgnoreCase) >= 0 ? SigmaStudioState.ReadyCompiled : SigmaStudioState.Error;
         return SigmaStudioState.Unknown;
     }
 }

@@ -95,7 +95,8 @@ public sealed class InMemorySigmaStudioAutomation : ISigmaStudioAutomation
         _path = input.Path;
         _name = Path.GetFileNameWithoutExtension(_path);
         _sampleRate = input.SampleRateHz;
-        _graph = DefaultGraph(_path, _sampleRate);
+        var chip = string.IsNullOrWhiteSpace(input.Chip) ? "ADAU1701" : input.Chip.Trim();
+        _graph = DefaultGraph(_path, _sampleRate, chip);
         _designRevision = 1;
         _runtimeRevision = 0;
         _deployedDesignRevision = null;
@@ -358,14 +359,14 @@ public sealed class InMemorySigmaStudioAutomation : ISigmaStudioAutomation
     private AutomationSnapshot Snapshot()
     {
         var ready = _state == SigmaStudioState.ActiveDownloaded && _deployedDesignRevision == _designRevision;
-        var state = new ProjectStateDto(_path, _name, "ADAU1701", _sampleRate, _dirty, _designRevision, _runtimeRevision, _deployedDesignRevision, _state, ready);
+        var state = new ProjectStateDto(_path, _name, _graph.Project.Chip, _sampleRate, _dirty, _designRevision, _runtimeRevision, _deployedDesignRevision, _state, ready);
         return new AutomationSnapshot(state, _graph with { DesignRevision = _designRevision }, _capture.ToArray(), BackendName, true);
     }
 
-    private static ProjectGraphDto EmptyGraph() => new(new ProjectIdentityDto(null, "ADAU1701", 48000), [], [], 0, GraphFreshness.Cached);
+    private static ProjectGraphDto EmptyGraph() => new(new ProjectIdentityDto(null, "Unknown", 48000), [], [], 0, GraphFreshness.Cached);
 
-    private static ProjectGraphDto DefaultGraph(string? path, int sampleRate) => new(
-        new ProjectIdentityDto(path, "ADAU1701", sampleRate),
+    private static ProjectGraphDto DefaultGraph(string? path, int sampleRate, string chip = "ADAU1701") => new(
+        new ProjectIdentityDto(path, chip, sampleRate),
         [
             new BlockDto("input", "Input1", "Input1", "io.audio_input", "Audio Input", [], [], [new PinDto(0, "Output", "output")], [], [], new GraphPositionDto(0, 0)),
             new BlockDto("gain", "Gain1", "Gain1", "volume.linear_gain", "Linear Gain", [], [new PinDto(0, "Input", "input")], [new PinDto(0, "Output", "output")], [new ControlDto("Gain", 0, -24, 24, null, "dB")], [], new GraphPositionDto(180, 0)),

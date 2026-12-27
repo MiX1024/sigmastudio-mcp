@@ -8,4 +8,7 @@
     <ProjectReference Include="..\..\src\SigmaStudio.Core\SigmaStudio.Core.csproj" />
     <ProjectReference Include="..\..\src\SigmaStudio.Catalog\SigmaStudio.Catalog.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
